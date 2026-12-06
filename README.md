@@ -6,7 +6,7 @@ Review and manage your [chezmoi](https://www.chezmoi.io/) files without leaving 
 
 ## Install
 
-You need Neovim, `chezmoi` on your `PATH`, and [DiffBandit](https://github.com/CoreyKaylor/diffbandit.nvim). DiffBandit is a temporary dependency; support for Neovim's built-in diff tools is planned.
+You need Neovim, `chezmoi` and `tar` on your `PATH`, and [DiffBandit](https://github.com/CoreyKaylor/diffbandit.nvim). DiffBandit is a temporary dependency; support for Neovim's built-in diff tools is planned.
 
 If you use `vim.pack`, available in Neovim 0.12 and later, add this to your `init.lua`:
 
@@ -26,7 +26,24 @@ require("chezmoi_workbench").setup()
 3. Use `]c` and `[c` to move between changes, or `]f` and `[f` to open the next or previous reviewable file in the workbench list. For an ordinary text file, press `>>` to copy a change from chezmoi source to the live file, or `<<` to copy a live change back to the source.
 4. Save the edited buffer with `:w`. Press `q` to close the diff.
 
-Hunk actions change buffers, so save the source or live buffer when you want to keep an edit. File navigation keeps unsaved buffer edits available. `u` undoes a hunk action. The list shows a reason beside files that cannot be reviewed; file navigation skips them.
+Hunk actions change buffers, so save the source or live buffer when you want to keep an edit. File navigation keeps unsaved buffer edits available. `u` undoes a hunk action. The list shows a reason beside files that cannot be reviewed; file navigation skips them and folder rows.
+
+## Review a managed folder
+
+If a managed folder contains changed files, it appears in the workbench list. Press `Enter` on the folder to compare chezmoi's rendered folder with the live folder in DiffBandit. The overview is read-only. Expand directories with `Enter` or `Space`, and open a file pair with `Enter` to inspect its diff.
+
+The folder view has actions for one selected file at a time:
+
+| Key | Action |
+| --- | --- |
+| `a` | Track a live-only regular file with chezmoi. |
+| `A` | Preview and confirm applying a managed file to live. |
+| `U` | Preview and confirm updating an ordinary source file from live. For a template, open the source pane for editing. |
+| `S` | Stage the selected managed source file in the chezmoi source repository. |
+| `R` | Rebuild the rendered folder and compare again. |
+| `q` | Close the folder view. |
+
+Use `R` after editing a template source or changing chezmoi data. Actions on the folder itself are unavailable; select an individual file.
 
 ## Work with templates
 
@@ -62,4 +79,4 @@ Press `p` to confirm a pull or `P` to confirm a push. The same actions are avail
 
 ## Current limits
 
-Review and whole-file apply support existing, unencrypted regular text files. Encrypted files, symlinks, directories, binary files, and missing files appear in the list but cannot be reviewed. Whole-file source updates and forgetting a file are limited to ordinary files. Template changes that cannot be mapped safely to literal source text need manual editing.
+Review and whole-file apply support existing, unencrypted regular text files. Existing managed directories can be reviewed as read-only rendered folder comparisons, with actions on individual files. Encrypted files, symlinks, binary files, and missing files appear in the list but cannot be reviewed. Whole-file source updates and forgetting a file are limited to ordinary files. Template changes that cannot be mapped safely to literal source text need manual editing.

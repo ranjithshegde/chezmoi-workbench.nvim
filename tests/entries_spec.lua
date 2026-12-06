@@ -134,7 +134,7 @@ test("entries keeps unsupported changed targets visible with reasons", function(
     for relative, reason in pairs({
       encrypted = "encrypted",
       symlink = "symlink",
-      directory = "directory",
+      directory = "source and live must both be directories",
       missing_source = "source file is missing",
       missing_live = "live file is missing",
     }) do

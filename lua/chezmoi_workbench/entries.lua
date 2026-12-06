@@ -55,7 +55,12 @@ local function classify(relative, mapping, groups)
   elseif groups.symlinks[relative] then
     kind, reason = "symlink", "symlink"
   elseif groups.dirs[relative] then
-    kind, reason = "directory", "directory"
+    kind = "directory"
+    if not source_stat or not live_stat then
+      reason = "source or live directory is missing"
+    elseif source_stat.type ~= "directory" or live_stat.type ~= "directory" then
+      reason = "source and live must both be directories"
+    end
   elseif not groups.files[relative] then
     kind, reason = "other", "unsupported target type"
   elseif not source_stat then
@@ -106,6 +111,16 @@ function M.load(cli, callback)
 
           for relative, mapping in pairs(inventory) do
             local status = statuses[mapping.absolute]
+
+            if not status and groups.dirs[relative] then
+              local prefix = mapping.absolute .. "/"
+              for changed_path in pairs(statuses) do
+                if changed_path:sub(1, #prefix) == prefix then
+                  status = " M"
+                  break
+                end
+              end
+            end
 
             if status then
               local kind, reason = classify(relative, mapping, groups)

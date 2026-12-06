@@ -1,5 +1,6 @@
 local cli = require("chezmoi_workbench.cli")
 local entries = require("chezmoi_workbench.entries")
+local folder_review = require("chezmoi_workbench.folder_review")
 local management = require("chezmoi_workbench.management")
 local review = require("chezmoi_workbench.review")
 local source_git = require("chezmoi_workbench.source_git")
@@ -113,7 +114,13 @@ function M.open()
           end
 
           local next_index = index + direction
-          while result.items[next_index] and not result.items[next_index].eligible do
+          while
+            result.items[next_index]
+            and (
+              not result.items[next_index].eligible
+              or result.items[next_index].kind == "directory"
+            )
+          do
             next_index = next_index + direction
           end
           if not result.items[next_index] then
@@ -166,6 +173,14 @@ function M.open()
 
     view_state = view.open(result.items, {
       review = function(entry)
+        if entry.kind == "directory" then
+          folder_review.open(entry, cli, function(folder, err)
+            if not folder then
+              vim.notify("Chezmoi Workbench: " .. tostring(err), vim.log.levels.ERROR)
+            end
+          end)
+          return
+        end
         local index = index_of(entry)
         if index then
           open_review(index)
@@ -181,9 +196,23 @@ function M.open()
       end,
       untracked = M.open_untracked,
       apply = function(entry)
+        if entry.kind == "directory" then
+          vim.notify(
+            "Chezmoi Workbench: open the folder and select a file to apply",
+            vim.log.levels.INFO
+          )
+          return
+        end
         run_management("apply", entry)
       end,
       update_source = function(entry)
+        if entry.kind == "directory" then
+          vim.notify(
+            "Chezmoi Workbench: open the folder and select a file to update",
+            vim.log.levels.INFO
+          )
+          return
+        end
         if entry.kind == "template" then
           local index = index_of(entry)
           if index then
@@ -194,6 +223,10 @@ function M.open()
         end
       end,
       forget = function(entry)
+        if entry.kind == "directory" then
+          vim.notify("Chezmoi Workbench: select an individual file to forget", vim.log.levels.INFO)
+          return
+        end
         run_management("forget", entry)
       end,
     })
