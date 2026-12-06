@@ -46,6 +46,123 @@ local function window_for(bufnr)
   error("DiffBandit did not display buffer " .. bufnr)
 end
 
+local function press_buffer_key(bufnr, key)
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+    if mapping.lhs == key then
+      assert(type(mapping.callback) == "function", key .. " has no callback")
+      mapping.callback()
+      return
+    end
+  end
+  error(key .. " is not mapped in buffer " .. bufnr)
+end
+
+local function active_review()
+  return require("diffbandit.state").sessions[vim.api.nvim_get_current_tabpage()]
+end
+
+test("review file keys follow changed files and keep unsaved edits", function()
+  with_fixture(function(fixture)
+    vim.fn.writefile({ "alpha source" }, fixture.source .. "/dot_nav_alpha")
+    vim.fn.writefile({ "alpha live" }, fixture.destination .. "/.nav_alpha")
+    vim.fn.writefile({ "beta source" }, fixture.source .. "/dot_nav_beta")
+    vim.fn.writefile({ "beta live" }, fixture.destination .. "/.nav_beta")
+    local binary = assert(vim.uv.fs_open(fixture.source .. "/dot_nav_gamma", "w", 420))
+    assert(vim.uv.fs_write(binary, "binary\0source", 0))
+    assert(vim.uv.fs_close(binary))
+    vim.fn.writefile({ "gamma live" }, fixture.destination .. "/.nav_gamma")
+
+    require("chezmoi_workbench").setup({
+      config = fixture.config,
+      destination = fixture.destination,
+      state = fixture.state,
+    })
+    vim.cmd("ChezmoiWorkbench")
+    assert(vim.wait(5000, function()
+      return vim.api.nvim_buf_get_lines(0, 4, 5, false)[1]:find(".nav_alpha", 1, true)
+    end))
+
+    local status_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_cursor(status_win, { 5, 0 })
+    press_buffer_key(vim.api.nvim_get_current_buf(), "<CR>")
+    assert(vim.wait(5000, function()
+      return require("diffbandit").has_session()
+    end))
+
+    local alpha_buf = buffer_for(fixture.destination .. "/.nav_alpha")
+    vim.api.nvim_buf_set_lines(alpha_buf, 0, 1, false, { "unsaved alpha" })
+    press_buffer_key(alpha_buf, "]f")
+    assert(vim.wait(5000, function()
+      return active_review()
+        and vim.api.nvim_buf_get_name(active_review().right_buf)
+          == fixture.destination .. "/.nav_beta"
+    end))
+    assert(vim.api.nvim_buf_get_lines(alpha_buf, 0, 1, false)[1] == "unsaved alpha")
+    assert(vim.api.nvim_win_get_cursor(status_win)[1] == 6)
+
+    local beta_buf = buffer_for(fixture.destination .. "/.nav_beta")
+    press_buffer_key(beta_buf, "]f")
+    assert(
+      vim.api.nvim_buf_get_name(active_review().right_buf) == fixture.destination .. "/.nav_beta"
+    )
+    press_buffer_key(beta_buf, "[f")
+    assert(vim.wait(5000, function()
+      return active_review()
+        and vim.api.nvim_buf_get_name(active_review().right_buf)
+          == fixture.destination .. "/.nav_alpha"
+    end))
+    assert(vim.api.nvim_win_get_cursor(status_win)[1] == 5)
+    active_review():close()
+    assert(vim.api.nvim_get_current_win() == status_win)
+  end)
+end)
+
+test("review file keys move between templates and ordinary files", function()
+  with_fixture(function(fixture)
+    local template_source = fixture.source .. "/dot_nav_template_alpha.tmpl"
+    vim.fn.writefile({ 'value = {{ "source" }}' }, template_source)
+    vim.fn.writefile({ "value = live" }, fixture.destination .. "/.nav_template_alpha")
+    vim.fn.writefile({ "beta source" }, fixture.source .. "/dot_nav_template_beta")
+    vim.fn.writefile({ "beta live" }, fixture.destination .. "/.nav_template_beta")
+
+    require("chezmoi_workbench").setup({
+      config = fixture.config,
+      destination = fixture.destination,
+      state = fixture.state,
+    })
+    vim.cmd("ChezmoiWorkbench")
+    assert(vim.wait(5000, function()
+      return vim.api.nvim_buf_get_lines(0, 4, 5, false)[1]:find(".nav_template_alpha", 1, true)
+    end))
+
+    vim.api.nvim_win_set_cursor(0, { 5, 0 })
+    press_buffer_key(vim.api.nvim_get_current_buf(), "<CR>")
+    assert(vim.wait(5000, function()
+      return require("diffbandit").has_session()
+    end))
+    assert(window_for(buffer_for(template_source)))
+
+    vim.api.nvim_buf_set_lines(buffer_for(template_source), 0, 1, false, { "unsaved template" })
+    press_buffer_key(buffer_for(template_source), "]f")
+    assert(vim.wait(5000, function()
+      return active_review()
+        and vim.api.nvim_buf_get_name(active_review().right_buf)
+          == fixture.destination .. "/.nav_template_beta"
+    end))
+    assert(
+      vim.api.nvim_buf_get_lines(buffer_for(template_source), 0, 1, false)[1] == "unsaved template"
+    )
+
+    press_buffer_key(buffer_for(fixture.destination .. "/.nav_template_beta"), "[f")
+    assert(vim.wait(5000, function()
+      return active_review()
+        and vim.api.nvim_buf_get_name(active_review().right_buf)
+          == fixture.destination .. "/.nav_template_alpha"
+    end))
+    assert(window_for(buffer_for(template_source)))
+  end)
+end)
+
 test("review refuses unsupported entries before opening a diff", function()
   local review = require("chezmoi_workbench.review")
   local session, err = review.open({
@@ -202,6 +319,8 @@ test("U on a template opens the source pane without replacing template expressio
     local expression = 'setting = {{ "rendered" }}'
     vim.fn.writefile({ expression }, source)
     vim.fn.writefile({ "setting = live" }, destination)
+    vim.fn.writefile({ "other source" }, fixture.source .. "/dot_template_v")
+    vim.fn.writefile({ "other live" }, fixture.destination .. "/.template_v")
 
     require("chezmoi_workbench").setup({
       config = fixture.config,
@@ -233,6 +352,12 @@ test("U on a template opens the source pane without replacing template expressio
     )
     assert(vim.api.nvim_buf_get_name(0) == source)
     assert(vim.fn.readfile(source)[1] == expression)
+    press_buffer_key(buffer_for(source), "]f")
+    assert(vim.wait(5000, function()
+      return active_review()
+        and vim.api.nvim_buf_get_name(active_review().right_buf)
+          == fixture.destination .. "/.template_v"
+    end))
   end)
 end)
 

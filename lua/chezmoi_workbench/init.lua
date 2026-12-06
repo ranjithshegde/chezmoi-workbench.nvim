@@ -8,12 +8,15 @@ local view = require("chezmoi_workbench.view")
 
 local M = {}
 
-local function open_template(entry, focus_source)
+local function open_template(entry, focus_source, callback)
   review.open_template(entry, cli, function(session, err, controller)
     if not session then
       vim.notify("Chezmoi Workbench: " .. tostring(err), vim.log.levels.ERROR)
     elseif focus_source then
       controller.open_source()
+    end
+    if callback then
+      callback(session, controller)
     end
   end)
 end
@@ -82,16 +85,90 @@ function M.open()
       return
     end
 
-    view.open(result.items, {
-      review = function(entry)
-        if entry.kind == "template" then
-          open_template(entry, false)
+    local view_state
+
+    local function index_of(entry)
+      for index, item in ipairs(result.items) do
+        if item == entry then
+          return index
+        end
+      end
+    end
+
+    local function open_review(index, previous, on_failure, focus_source)
+      local entry = result.items[index]
+
+      local function after_open(session, controller)
+        if not session then
+          if on_failure then
+            on_failure()
+          end
           return
         end
 
+        local moving = false
+        local function move(direction)
+          if moving or session.disposed then
+            return
+          end
+
+          local next_index = index + direction
+          while result.items[next_index] and not result.items[next_index].eligible do
+            next_index = next_index + direction
+          end
+          if not result.items[next_index] then
+            vim.notify(
+              "Chezmoi Workbench: no "
+                .. (direction > 0 and "next" or "previous")
+                .. " reviewable file",
+              vim.log.levels.INFO
+            )
+            return
+          end
+
+          moving = true
+          open_review(next_index, session, function()
+            moving = false
+          end)
+        end
+
+        local buffers = { session.left_buf, session.right_buf }
+        if controller then
+          buffers[#buffers + 1] = controller.source_buf
+        end
+        for _, buf in ipairs(buffers) do
+          session:set_buffer_keymap("n", buf, "]f", function()
+            move(1)
+          end, { silent = true, desc = "Next changed chezmoi file" })
+          session:set_buffer_keymap("n", buf, "[f", function()
+            move(-1)
+          end, { silent = true, desc = "Previous changed chezmoi file" })
+        end
+
+        if previous and not previous.disposed then
+          previous:close()
+        end
+        if view_state and vim.api.nvim_win_is_valid(view_state.win) then
+          vim.api.nvim_win_set_cursor(view_state.win, { view_state.row_for_item(index), 0 })
+        end
+      end
+
+      if entry.kind == "template" then
+        open_template(entry, focus_source, after_open)
+      else
         local session, err = review.open(entry)
         if not session then
           vim.notify("Chezmoi Workbench: " .. tostring(err), vim.log.levels.ERROR)
+        end
+        after_open(session)
+      end
+    end
+
+    view_state = view.open(result.items, {
+      review = function(entry)
+        local index = index_of(entry)
+        if index then
+          open_review(index)
         end
       end,
       refresh = M.open,
@@ -108,7 +185,10 @@ function M.open()
       end,
       update_source = function(entry)
         if entry.kind == "template" then
-          open_template(entry, true)
+          local index = index_of(entry)
+          if index then
+            open_review(index, nil, nil, true)
+          end
         else
           run_management("update_source", entry)
         end

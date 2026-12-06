@@ -23,10 +23,10 @@ require("chezmoi_workbench").setup()
 
 1. Run `:ChezmoiWorkbench` to open the list of changed managed files.
 2. Move to a file and press `Enter` to open its diff.
-3. Use `]c` and `[c` to move between changes. For an ordinary text file, press `>>` to copy a change from chezmoi source to the live file, or `<<` to copy a live change back to the source.
+3. Use `]c` and `[c` to move between changes, or `]f` and `[f` to open the next or previous reviewable file in the workbench list. For an ordinary text file, press `>>` to copy a change from chezmoi source to the live file, or `<<` to copy a live change back to the source.
 4. Save the edited buffer with `:w`. Press `q` to close the diff.
 
-Hunk actions change buffers, so save the source or live buffer when you want to keep an edit. `u` undoes a hunk action. The list shows a reason beside files that cannot be reviewed.
+Hunk actions change buffers, so save the source or live buffer when you want to keep an edit. File navigation keeps unsaved buffer edits available. `u` undoes a hunk action. The list shows a reason beside files that cannot be reviewed; file navigation skips them.
 
 ## Work with templates
 
